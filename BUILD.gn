@@ -90,6 +90,7 @@ rtc_shared_library("libwebrtc") {
     "include/rtc_media_stream.h",
     "include/rtc_media_track.h",
     "include/rtc_mediaconstraints.h",
+    "include/rtc_passthrough_audio.h",
     "include/rtc_peerconnection.h",
     "include/rtc_peerconnection_factory.h",
     "include/rtc_rtp_capabilities.h",
@@ -140,6 +141,10 @@ rtc_shared_library("libwebrtc") {
     "src/rtc_frame_cryptor_impl.h",
     "src/rtc_ice_candidate_impl.cc",
     "src/rtc_ice_candidate_impl.h",
+    "src/passthrough_audio_encoder.cc",
+    "src/passthrough_audio_encoder.h",
+    "src/passthrough_video_encoder.cc",
+    "src/passthrough_video_encoder.h",
     "src/rtc_media_stream_impl.cc",
     "src/rtc_media_stream_impl.h",
     "src/rtc_mediaconstraints_impl.cc",
@@ -325,26 +330,31 @@ rtc_shared_library("libwebrtc") {
   }
 }
 
-rtc_test("libwebrtc_cpp_api_unittests") {
-  testonly = true
+# //test:test_support and //test:test_main only exist when WebRTC builds its
+# test support, so the wrapper unit tests have to stay out of the graph when
+# rtc_include_tests=false (the Linux release build in scripts/build_linux.py).
+if (rtc_include_tests) {
+  rtc_test("libwebrtc_cpp_api_unittests") {
+    testonly = true
 
-  sources = [
-     "test/field_trials.test.cc",
-     "test/peerconnection_factory.test.cc",
-     "test/rtp_parameters.test.cc",
-     "test/video_processor.test.cc",
-  ]
+    sources = [
+       "test/field_trials.test.cc",
+       "test/peerconnection_factory.test.cc",
+       "test/rtp_parameters.test.cc",
+       "test/video_processor.test.cc",
+    ]
 
-  if (is_clang) {
-    # See the comment in the "libwebrtc" target above.
-    suppressed_configs = [ "//build/config/clang:unsafe_buffers" ]
-    cflags = [ "-Wno-deprecated-declarations" ]
+    if (is_clang) {
+      # See the comment in the "libwebrtc" target above.
+      suppressed_configs = [ "//build/config/clang:unsafe_buffers" ]
+      cflags = [ "-Wno-deprecated-declarations" ]
+    }
+
+     deps = [
+      ":libwebrtc",
+      "//testing/gtest",
+      "//test:test_support",
+      "//test:test_main",
+    ]
   }
-
-   deps = [
-    ":libwebrtc",
-    "//testing/gtest",
-    "//test:test_support",
-    "//test:test_main",
-  ]
 }

@@ -1,0 +1,83 @@
+name: libwebrtc build
+
+on:
+  push:
+    paths:
+      - 'VERSIONS'
+      - 'scripts/**'
+      - 'patches/**'
+      - 'include/**'
+      - 'src/**'
+      - 'BUILD.gn'
+      - '.github/workflows/libwebrtc-build.yml'
+  pull_request:
+    paths:
+      - 'VERSIONS'
+      - 'scripts/**'
+      - 'patches/**'
+      - 'include/**'
+      - 'src/**'
+      - 'BUILD.gn'
+      - '.github/workflows/libwebrtc-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build patched libwebrtc (Linux x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk
+          docker image prune -af || true
+          df -h
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            binutils git ninja-build python3 rsync unzip xz-utils zstd
+
+      - name: Prepare work directory
+        run: |
+          sudo mkdir -p /mnt/libwebrtc-linux
+          sudo chown -R "$(id -u):$(id -g)" /mnt/libwebrtc-linux
+
+      - name: Check the patched public API
+        run: |
+          set -euo pipefail
+          python3 scripts/check_wrapper_api.py
+
+      - name: Build patched libwebrtc
+        run: |
+          set -euxo pipefail
+          python3 scripts/build_linux.py --work-dir /mnt/libwebrtc-linux
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libwebrtc-linux-x64-release
+          path: /mnt/libwebrtc-linux/_package/libwebrtc-linux-x64-release.zip
+          if-no-files-found: error
+
+      - name: Publish libwebrtc to release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          tag=$(python3 -c "import json; print(json.load(open('VERSIONS'))['artifact_tag'])")
+          asset=/mnt/libwebrtc-linux/_package/libwebrtc-linux-x64-release.zip
+          gh release view "$tag" >/dev/null 2>&1 || \
+            gh release create "$tag" --title "$tag" \
+              --notes "libwebrtc artifacts for $tag"
+          gh release upload "$tag" "$asset" --clobber
