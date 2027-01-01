@@ -78,16 +78,23 @@ int PassthroughVideoEncoder::InitEncode(
       codec_settings->codecType != codec_type_) {
     return WEBRTC_VIDEO_CODEC_ERR_PARAMETER;
   }
-  if (codec_settings->numberOfSimulcastStreams > 1) {
-    RTC_LOG(LS_WARNING) << CodecName(codec_settings->codecType)
-                        << " does not support simulcast; rejecting config";
-    return WEBRTC_VIDEO_CODEC_ERR_SIMULCAST_PARAMETERS_NOT_SUPPORTED;
+  if (fallback_initialized_ && fallback_) {
+    fallback_->Release();
   }
+  fallback_initialized_ = false;
 
   codec_settings_ = *codec_settings;
   encoder_settings_ = settings;
   decided_ = false;
   passthrough_ = false;
+  // Passthrough forwards a single H.264 stream. A simulcast configuration can
+  // only be served by the wrapped encoder, so choose fallback now and
+  // initialize it eagerly; InitEncode must accept simulcast for camera and
+  // desktop H.264 streams.
+  if (codec_settings_.numberOfSimulcastStreams > 1) {
+    decided_ = true;
+    passthrough_ = false;
+  }
   wait_for_keyframe_ = true;
   key_frame_request_sent_ = false;
   last_frame_ntp_ms_ = -1;
@@ -108,6 +115,9 @@ int PassthroughVideoEncoder::InitEncode(
   stats_kf_req_ = 0;
   last_summary_in_ = 0;
   last_summary_ntp_ms_ = -1;
+  if (decided_ && !passthrough_ && !InitFallback()) {
+    return WEBRTC_VIDEO_CODEC_ERROR;
+  }
   return WEBRTC_VIDEO_CODEC_OK;
 }
 
@@ -158,13 +168,29 @@ int32_t PassthroughVideoEncoder::Encode(
   }
 
   if (passthrough_) {
-    if (!encoded ||
-        encoded->codec() != ToRelayCodec(codec_type_)) {
+    if (codec_settings_.numberOfSimulcastStreams > 1) {
+      RTC_LOG(LS_WARNING) << CodecName(codec_type_)
+                          << " does not support simulcast; rejecting "
+                             "passthrough stream";
+      return WEBRTC_VIDEO_CODEC_ERR_SIMULCAST_PARAMETERS_NOT_SUPPORTED;
+    }
+    if (!encoded || encoded->codec() != ToRelayCodec(codec_type_)) {
       return WEBRTC_VIDEO_CODEC_ERR_PARAMETER;
     }
     return EncodePassthrough(frame, *encoded);
   }
 
+  if (encoded) {
+    // Simulcast selected the fallback at InitEncode, but an encoded frame
+    // arrived: the wrapped encoder cannot consume kNative encoded buffers.
+    RTC_LOG(LS_WARNING) << CodecName(codec_type_)
+                        << " got an encoded frame while configured for "
+                           "simulcast fallback; dropping";
+    if (codec_settings_.numberOfSimulcastStreams > 1) {
+      return WEBRTC_VIDEO_CODEC_ERR_SIMULCAST_PARAMETERS_NOT_SUPPORTED;
+    }
+    return WEBRTC_VIDEO_CODEC_ERR_PARAMETER;
+  }
   if (!InitFallback()) {
     return WEBRTC_VIDEO_CODEC_ERROR;
   }
@@ -376,11 +402,13 @@ void PassthroughVideoEncoder::SetRates(
 
 webrtc::VideoEncoder::EncoderInfo PassthroughVideoEncoder::GetEncoderInfo()
     const {
-  if (!passthrough_) {
-    if (fallback_) {
-      return fallback_->GetEncoderInfo();
-    }
-    return EncoderInfo();
+  // Before the first frame the mode is unknown; report the passthrough
+  // capability contract so an encoded relay stream does not get mismatched
+  // pipeline settings, and never query an uninitialized fallback. Once the
+  // stream is decided as fallback (including simulcast chosen in InitEncode),
+  // delegate to the initialized fallback's own capabilities.
+  if (decided_ && !passthrough_ && fallback_initialized_ && fallback_) {
+    return fallback_->GetEncoderInfo();
   }
   EncoderInfo info;
   info.implementation_name = CodecName(codec_type_);

@@ -149,8 +149,8 @@ args="is_debug=$debug  \
 # generate ninja files
 gn gen "$OUTPUT_DIR" --root="src" --args="${args}"
 
-# build static library
-ninja -C "$OUTPUT_DIR" libwebrtc libwebrtc_cpp_api_unittests
+# build static library and wrapper unit tests
+ninja -C "$OUTPUT_DIR" libwebrtc libwebrtc_cpp_api_unittests libwebrtc_relay_unittests
 
 cp "$OUTPUT_DIR/libwebrtc.so" "$ARTIFACTS_DIR/lib"
 cp -rf "src/libwebrtc/LICENSE" "$ARTIFACTS_DIR/"

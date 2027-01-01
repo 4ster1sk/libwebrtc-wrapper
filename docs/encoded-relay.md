@@ -83,8 +83,11 @@ kept only for source compatibility with existing callers.
 
 `.github/workflows/libwebrtc-build.yml` builds and publishes
 `libwebrtc-linux-x64-release.zip` to the `artifact_tag` Release in this
-repository. Every build is a full WebRTC build, so bump `artifact_tag`
-whenever the artifacts should be republished.
+repository. Pushing a feature branch only builds and uploads the workflow
+artifact; publishing runs on `main` pushes and refuses to overwrite an
+existing release asset for the same tag. Dispatch the workflow on `main` with
+`republish=true` when a tag must be replaced. Every build is a full WebRTC
+build, so bump `artifact_tag` whenever the artifacts should be republished.
 
 flutter-webrtc's `third_party/libwebrtc_version.ini` must use this repository's
 release URL and pin `binary_version_linux` to the `artifact_tag`, with the

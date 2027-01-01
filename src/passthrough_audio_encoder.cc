@@ -49,9 +49,8 @@ int PassthroughAudioEncoder::RtpTimestampRateHz() const {
 }
 
 size_t PassthroughAudioEncoder::Num10MsFramesInNextPacket() const {
-  if (pending_) {
-    return pending_total_ - pending_received_ + 1;
-  }
+  // EncodeImpl consumes exactly one 10 ms carrier per call, even while a
+  // multi-carrier Opus packet is being reassembled.
   return 1;
 }
 
