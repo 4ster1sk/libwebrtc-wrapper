@@ -3,16 +3,20 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "api/environment/environment.h"
+#include "api/environment/environment_factory.h"
 #include "api/make_ref_counted.h"
 #include "api/video/i420_buffer.h"
 #include "api/video/video_frame.h"
 #include "api/video_codecs/video_encoder.h"
 #include "base/refcountedobject.h"
 #include "modules/video_coding/include/video_error_codes.h"
+#include "rtc_encoded_relay_control.h"
 #include "src/rtc_video_frame_impl.h"
 #include "test/gtest.h"
 
@@ -57,6 +61,47 @@ class FakeFallbackVideoEncoder : public webrtc::VideoEncoder {
   int encode_calls = 0;
   int last_simulcast_streams = 0;
   mutable int get_info_calls = 0;
+};
+
+class FakeVideoEncoderFactory : public webrtc::VideoEncoderFactory {
+ public:
+  std::vector<webrtc::SdpVideoFormat> GetSupportedFormats() const override {
+    return {webrtc::SdpVideoFormat("VP8")};
+  }
+  std::vector<webrtc::SdpVideoFormat> GetImplementations() const override {
+    return {webrtc::SdpVideoFormat("VP8")};
+  }
+  CodecSupport QueryCodecSupport(
+      const webrtc::SdpVideoFormat& format,
+      std::optional<std::string> /*scalability_mode*/,
+      std::optional<webrtc::Resolution> /*resolution*/) const override {
+    CodecSupport support;
+    support.is_supported = format.name == "VP8" || format.name == "H264";
+    support.is_power_efficient = true;
+    return support;
+  }
+  std::unique_ptr<webrtc::VideoEncoder> Create(
+      const webrtc::Environment& /*env*/,
+      const webrtc::SdpVideoFormat& /*format*/) override {
+    ++create_calls;
+    return std::make_unique<FakeFallbackVideoEncoder>();
+  }
+
+  int create_calls = 0;
+};
+
+class ScopedEncodedRelayPassthrough {
+ public:
+  explicit ScopedEncodedRelayPassthrough(bool enabled)
+      : previous_(libwebrtc::IsEncodedRelayPassthroughEnabled()) {
+    libwebrtc::SetEncodedRelayPassthroughEnabled(enabled);
+  }
+  ~ScopedEncodedRelayPassthrough() {
+    libwebrtc::SetEncodedRelayPassthroughEnabled(previous_);
+  }
+
+ private:
+  const bool previous_;
 };
 
 class RecordingCallback : public webrtc::EncodedImageCallback {
@@ -445,6 +490,66 @@ TEST(PassthroughVideoEncoderTest, ReinitReleasesFallbackAndResetsState) {
                 nullptr),
             WEBRTC_VIDEO_CODEC_OK);
   EXPECT_EQ(passthrough_callback.encoded, 2);
+}
+
+TEST(PassthroughVideoEncoderFactoryTest, DisabledDelegatesUnchanged) {
+  ScopedEncodedRelayPassthrough flag(/*enabled=*/false);
+  auto delegate = std::make_unique<FakeVideoEncoderFactory>();
+  FakeVideoEncoderFactory* raw = delegate.get();
+  libwebrtc::PassthroughVideoEncoderFactory wrapper(std::move(delegate));
+
+  const auto formats = wrapper.GetSupportedFormats();
+  ASSERT_EQ(formats.size(), 1u);
+  EXPECT_EQ(formats[0].name, "VP8");
+  const auto implementations = wrapper.GetImplementations();
+  ASSERT_EQ(implementations.size(), 1u);
+  EXPECT_EQ(implementations[0].name, "VP8");
+
+  const webrtc::SdpVideoFormat h264("H264");
+  const auto l1t3 = wrapper.QueryCodecSupport(h264, "L1T3", std::nullopt);
+  EXPECT_TRUE(l1t3.is_supported);
+  EXPECT_TRUE(l1t3.is_power_efficient);
+
+  webrtc::EnvironmentFactory environment_factory;
+  const webrtc::Environment env = environment_factory.Create();
+  auto encoder = wrapper.Create(env, h264);
+  EXPECT_EQ(dynamic_cast<libwebrtc::PassthroughVideoEncoder*>(encoder.get()),
+            nullptr);
+  EXPECT_NE(dynamic_cast<FakeFallbackVideoEncoder*>(encoder.get()), nullptr);
+  EXPECT_EQ(raw->create_calls, 1);
+}
+
+TEST(PassthroughVideoEncoderFactoryTest, EnabledAddsFormatsAndWrapsH264) {
+  ScopedEncodedRelayPassthrough flag(/*enabled=*/true);
+  auto delegate = std::make_unique<FakeVideoEncoderFactory>();
+  FakeVideoEncoderFactory* raw = delegate.get();
+  libwebrtc::PassthroughVideoEncoderFactory wrapper(std::move(delegate));
+
+  const auto formats = wrapper.GetSupportedFormats();
+  ASSERT_EQ(formats.size(), 3u);
+  int h264_formats = 0;
+  for (const auto& format : formats) {
+    if (format.name == "H264") {
+      ++h264_formats;
+    }
+  }
+  EXPECT_EQ(h264_formats, 2);
+  const auto implementations = wrapper.GetImplementations();
+  ASSERT_EQ(implementations.size(), 3u);
+
+  const webrtc::SdpVideoFormat h264("H264");
+  const auto l1t3 = wrapper.QueryCodecSupport(h264, "L1T3", std::nullopt);
+  EXPECT_FALSE(l1t3.is_supported);
+  const auto l1t1 = wrapper.QueryCodecSupport(h264, "L1T1", std::nullopt);
+  EXPECT_TRUE(l1t1.is_supported);
+  EXPECT_TRUE(l1t1.is_power_efficient);
+
+  webrtc::EnvironmentFactory environment_factory;
+  const webrtc::Environment env = environment_factory.Create();
+  auto encoder = wrapper.Create(env, h264);
+  EXPECT_NE(dynamic_cast<libwebrtc::PassthroughVideoEncoder*>(encoder.get()),
+            nullptr);
+  EXPECT_EQ(raw->create_calls, 1);
 }
 
 }  // namespace

@@ -9,6 +9,7 @@
 
 #include "api/audio_codecs/audio_encoder_factory.h"
 #include "rtc_base/logging.h"
+#include "rtc_encoded_relay_control.h"
 #include "rtc_passthrough_audio.h"
 
 namespace libwebrtc {
@@ -262,7 +263,7 @@ std::unique_ptr<webrtc::AudioEncoder> PassthroughAudioEncoderFactory::Create(
     Options options) {
   std::unique_ptr<webrtc::AudioEncoder> encoder =
       delegate_->Create(env, format, options);
-  if (!encoder || !IsOpus(format)) {
+  if (!IsEncodedRelayPassthroughEnabled() || !encoder || !IsOpus(format)) {
     return encoder;
   }
   return std::make_unique<PassthroughAudioEncoder>(std::move(encoder),

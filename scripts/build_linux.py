@@ -40,6 +40,7 @@ WRAPPER_PATCHES = [
     "custom_audio_source_m150.patch",
     "add_libwebrtc_build_target.patch",
     "fix_desktop_capture_compile.patch",
+    "09-vse-skip-cwnd-drop-encoded.patch",
 ]
 
 
@@ -96,8 +97,9 @@ def copy_wrapper(wrapper_dir: Path, src_dir: Path):
 def apply_patches(wrapper_dir: Path, src_dir: Path):
     for patch in WRAPPER_PATCHES:
         path = wrapper_dir / "patches" / patch
-        if path.is_file():
-            run(["git", "apply", "--ignore-whitespace", str(path)], cwd=src_dir)
+        if not path.is_file():
+            raise SystemExit(f"missing wrapper patch: {path}")
+        run(["git", "apply", "--ignore-whitespace", str(path)], cwd=src_dir)
 
 
 def find_largest(root: Path, name: str) -> Path | None:

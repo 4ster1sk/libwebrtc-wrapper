@@ -12,6 +12,7 @@
 #include "api/environment/environment_factory.h"
 #include "api/make_ref_counted.h"
 #include "rtc_base/buffer.h"
+#include "rtc_encoded_relay_control.h"
 #include "rtc_passthrough_audio.h"
 #include "test/gtest.h"
 
@@ -302,7 +303,31 @@ TEST(PassthroughAudioEncoderTest, ResetClearsPendingCarrier) {
   EXPECT_EQ(after_reset.size(), payload.size());
 }
 
+class ScopedEncodedRelayPassthrough {
+ public:
+  explicit ScopedEncodedRelayPassthrough(bool enabled)
+      : previous_(libwebrtc::IsEncodedRelayPassthroughEnabled()) {
+    libwebrtc::SetEncodedRelayPassthroughEnabled(enabled);
+  }
+  ~ScopedEncodedRelayPassthrough() {
+    libwebrtc::SetEncodedRelayPassthroughEnabled(previous_);
+  }
+
+ private:
+  const bool previous_;
+};
+
+TEST(EncodedRelayControlTest, DefaultsToDisabledAndToggles) {
+  EXPECT_FALSE(libwebrtc::IsEncodedRelayPassthroughEnabled());
+  {
+    ScopedEncodedRelayPassthrough flag(/*enabled=*/true);
+    EXPECT_TRUE(libwebrtc::IsEncodedRelayPassthroughEnabled());
+  }
+  EXPECT_FALSE(libwebrtc::IsEncodedRelayPassthroughEnabled());
+}
+
 TEST(PassthroughAudioEncoderFactoryTest, WrapsOnlyPlain48kMonoStereoOpus) {
+  ScopedEncodedRelayPassthrough flag(/*enabled=*/true);
   webrtc::EnvironmentFactory environment_factory;
   const webrtc::Environment env = environment_factory.Create();
   auto factory = webrtc::make_ref_counted<FakeAudioEncoderFactory>();
@@ -327,6 +352,21 @@ TEST(PassthroughAudioEncoderFactoryTest, WrapsOnlyPlain48kMonoStereoOpus) {
   EXPECT_EQ(dynamic_cast<libwebrtc::PassthroughAudioEncoder*>(
                 multiopus.get()),
             nullptr);
+}
+
+TEST(PassthroughAudioEncoderFactoryTest, DisabledDelegatesUnchanged) {
+  ScopedEncodedRelayPassthrough flag(/*enabled=*/false);
+  webrtc::EnvironmentFactory environment_factory;
+  const webrtc::Environment env = environment_factory.Create();
+  auto factory = webrtc::make_ref_counted<FakeAudioEncoderFactory>();
+  libwebrtc::PassthroughAudioEncoderFactory wrapper(factory);
+  const libwebrtc::PassthroughAudioEncoderFactory::Options options{};
+
+  auto opus_mono = wrapper.Create(env, OpusFormat("opus", 48000, 1), options);
+  EXPECT_EQ(dynamic_cast<libwebrtc::PassthroughAudioEncoder*>(
+                opus_mono.get()),
+            nullptr);
+  EXPECT_NE(dynamic_cast<FakeFallbackAudioEncoder*>(opus_mono.get()), nullptr);
 }
 
 }  // namespace

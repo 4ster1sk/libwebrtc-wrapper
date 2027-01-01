@@ -8,6 +8,7 @@
 #include "modules/video_coding/include/video_codec_interface.h"
 #include "modules/video_coding/include/video_error_codes.h"
 #include "rtc_base/logging.h"
+#include "rtc_encoded_relay_control.h"
 #include "rtc_video_frame_impl.h"
 
 namespace libwebrtc {
@@ -455,11 +456,17 @@ PassthroughVideoEncoderFactory::~PassthroughVideoEncoderFactory() = default;
 
 std::vector<webrtc::SdpVideoFormat>
 PassthroughVideoEncoderFactory::GetSupportedFormats() const {
+  if (!IsEncodedRelayPassthroughEnabled()) {
+    return delegate_->GetSupportedFormats();
+  }
   return AppendPassthroughFormats(delegate_->GetSupportedFormats());
 }
 
 std::vector<webrtc::SdpVideoFormat>
 PassthroughVideoEncoderFactory::GetImplementations() const {
+  if (!IsEncodedRelayPassthroughEnabled()) {
+    return delegate_->GetImplementations();
+  }
   return AppendPassthroughFormats(delegate_->GetImplementations());
 }
 
@@ -470,6 +477,9 @@ PassthroughVideoEncoderFactory::QueryCodecSupport(
     std::optional<webrtc::Resolution> resolution) const {
   const CodecSupport delegate_support =
       delegate_->QueryCodecSupport(format, scalability_mode, resolution);
+  if (!IsEncodedRelayPassthroughEnabled()) {
+    return delegate_support;
+  }
   // The encoder itself only forwards one spatial and one temporal layer, so
   // anything but L1T1 stays unsupported here. `FallbackToDefaultScalability-
   // ModeIfNotSupported()` in media/engine/webrtc_video_engine.cc consults this
@@ -492,6 +502,9 @@ PassthroughVideoEncoderFactory::QueryCodecSupport(
 std::unique_ptr<webrtc::VideoEncoder> PassthroughVideoEncoderFactory::Create(
     const webrtc::Environment& env,
     const webrtc::SdpVideoFormat& format) {
+  if (!IsEncodedRelayPassthroughEnabled()) {
+    return delegate_->Create(env, format);
+  }
   if (IsH264(format)) {
     return std::make_unique<PassthroughVideoEncoder>(
         delegate_->Create(env, format), webrtc::kVideoCodecH264);

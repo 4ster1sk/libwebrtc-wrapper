@@ -54,6 +54,15 @@ kept only for source compatibility with existing callers.
   add the Opus passthrough encoder and factory wrapper. Relayed Opus packets
   travel through the local audio source as PCM carriers, so they are never
   decoded and re-encoded.
+- `include/rtc_encoded_relay_control.h` and `src/encoded_relay_control.cc`:
+  add the process-global, thread-safe
+  `SetEncodedRelayPassthroughEnabled(bool)` /
+  `IsEncodedRelayPassthroughEnabled()` switch, default off. When disabled,
+  both passthrough factories delegate unchanged to the built-in encoders (no
+  extra H.264 formats, no L1T1 restriction, no passthrough wrappers), so
+  normal camera/screen H.264 and microphone Opus streams are isolated from
+  the relay path. When enabled, the H.264/Opus passthrough behavior above
+  applies.
 - `src/rtc_desktop_media_list_impl.*`: make `MediaSourceImpl::thumbnail_` safe
   against concurrent access. The X11 thumbnail worker, the capturer's
   `worker_thread_` and the signaling thread touched it without a lock while
@@ -69,7 +78,13 @@ kept only for source compatibility with existing callers.
   artifact release tag, and the wrapper base commit used by the API check.
 - `patches/*.patch`: upstream WebRTC patches that this wrapper applies to the
   WebRTC tree (`custom_audio_source_m150`,
-  `add_libwebrtc_build_target`, and the Linux desktop-capture fix).
+  `add_libwebrtc_build_target`, the Linux desktop-capture fix, and
+  `09-vse-skip-cwnd-drop-encoded.patch`). The last patch makes
+  `VideoStreamEncoder` skip congestion-window frame dropping for `kNative`
+  video frame buffers (encoded passthrough frames), so the process-global
+  `WebRTC-CongestionWindow/QueueSize:350,MinBitrate:30000000,DropFrame:false/`
+  field trial is no longer required. Normal I420 camera and screen-share
+  streams keep the existing congestion-window drop behavior.
 - `scripts/build_linux.py`: builds and packages `libwebrtc.so` with GN/Ninja
   from the pinned webrtc-build scripts. It copies this checkout into the
   WebRTC tree with the upstream Linux wrapper patches listed in the script
@@ -78,6 +93,9 @@ kept only for source compatibility with existing callers.
   of the build host's.
 - `scripts/check_wrapper_api.py`: rejects standard library types in public
   headers changed relative to `wrapper_base_commit`.
+- `build/libwebrtc_linux_build.sh`: legacy Linux build entry point. It applies
+  the same Linux wrapper patch set, including
+  `09-vse-skip-cwnd-drop-encoded.patch`.
 
 ## Releases
 
@@ -88,6 +106,8 @@ artifact; publishing runs on `main` pushes and refuses to overwrite an
 existing release asset for the same tag. Dispatch the workflow on `main` with
 `republish=true` when a tag must be replaced. Every build is a full WebRTC
 build, so bump `artifact_tag` whenever the artifacts should be republished.
+The current tag is `m150.7871.09-p21` (bumped for the passthrough control API
+and the `VideoStreamEncoder` congestion-window patch).
 
 flutter-webrtc's `third_party/libwebrtc_version.ini` must use this repository's
 release URL and pin `binary_version_linux` to the `artifact_tag`, with the
