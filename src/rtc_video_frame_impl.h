@@ -28,14 +28,31 @@ class EncodedVideoFrameBuffer : public webrtc::VideoFrameBuffer {
   int width() const override { return width_; }
   int height() const override { return height_; }
 
+  // Encoded frames are kNative access units with no I420 representation.
+  // Relayed frames are never converted: the passthrough EncoderInfo contract
+  // reports scaling_settings = kOff, requested_resolution_alignment = 1 and
+  // supports_native_handle = true, and VideoCapturer plus the passthrough
+  // encoder handle kNative buffers directly without calling ToI420(). The
+  // wrapper's own accessors also check for a null I420 buffer (DataY/DataU/
+  // DataV/Stride*/ConvertToARGB). Returning nullptr here makes any accidental
+  // pixel conversion fail explicitly instead of treating the compressed
+  // bitstream as image planes.
   webrtc::scoped_refptr<webrtc::I420BufferInterface> ToI420() override {
     return nullptr;
   }
 
+  // Returning the same buffer for an identity crop/scale keeps WebRTC's
+  // unchanged-frame path working without inventing an I420 conversion. Actual
+  // cropping or scaling cannot be performed on an encoded access unit, so
+  // those requests still fail by returning nullptr.
   webrtc::scoped_refptr<webrtc::VideoFrameBuffer> CropAndScale(
-      int /* offset_x */, int /* offset_y */, int /* crop_width */,
-      int /* crop_height */, int /* scaled_width */,
-      int /* scaled_height */) override {
+      int offset_x, int offset_y, int crop_width, int crop_height,
+      int scaled_width, int scaled_height) override {
+    if (offset_x == 0 && offset_y == 0 && width_ > 0 && height_ > 0 &&
+        crop_width == width_ && crop_height == height_ &&
+        scaled_width == width_ && scaled_height == height_) {
+      return webrtc::scoped_refptr<webrtc::VideoFrameBuffer>(this);
+    }
     return nullptr;
   }
 

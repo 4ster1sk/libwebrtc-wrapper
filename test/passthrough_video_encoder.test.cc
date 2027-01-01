@@ -158,6 +158,26 @@ std::unique_ptr<libwebrtc::PassthroughVideoEncoder> MakeEncoder(
       std::move(owned), webrtc::kVideoCodecH264);
 }
 
+TEST(PassthroughVideoEncoderTest, EncodedBufferOnlyAllowsIdentityCropScale) {
+  auto buffer = webrtc::make_ref_counted<libwebrtc::EncodedVideoFrameBuffer>(
+      std::vector<uint8_t>(16, 1), libwebrtc::RTCEncodedVideoCodec::kH264,
+      /*width=*/16, /*height=*/8, /*is_key_frame=*/true);
+  EXPECT_FALSE(buffer->ToI420().get());
+
+  auto same = buffer->CropAndScale(/*offset_x=*/0, /*offset_y=*/0,
+                                   /*crop_width=*/16, /*crop_height=*/8,
+                                   /*scaled_width=*/16, /*scaled_height=*/8);
+  EXPECT_EQ(same.get(), static_cast<webrtc::VideoFrameBuffer*>(buffer.get()));
+  EXPECT_FALSE(buffer->CropAndScale(/*offset_x=*/0, /*offset_y=*/0,
+                                    /*crop_width=*/16, /*crop_height=*/8,
+                                    /*scaled_width=*/8, /*scaled_height=*/8)
+                   .get());
+  EXPECT_FALSE(buffer->CropAndScale(/*offset_x=*/1, /*offset_y=*/0,
+                                    /*crop_width=*/16, /*crop_height=*/8,
+                                    /*scaled_width=*/16, /*scaled_height=*/8)
+                   .get());
+}
+
 TEST(PassthroughVideoEncoderTest,
      GetEncoderInfoUsesPassthroughContractUntilFallbackIsDecided) {
   FakeFallbackVideoEncoder* fallback = nullptr;

@@ -410,6 +410,11 @@ webrtc::VideoEncoder::EncoderInfo PassthroughVideoEncoder::GetEncoderInfo()
   if (decided_ && !passthrough_ && fallback_initialized_ && fallback_) {
     return fallback_->GetEncoderInfo();
   }
+  // This capability set is part of the encoded-frame contract: scaling is
+  // disabled and alignment is 1 so WebRTC does not ask the source or adapter
+  // to crop/scale an encoded kNative frame (which has no I420 representation),
+  // and supports_native_handle tells the pipeline the encoder consumes the
+  // encoded buffer directly. EncodePassthrough forwards it without conversion.
   EncoderInfo info;
   info.implementation_name = CodecName(codec_type_);
   info.scaling_settings = VideoEncoder::ScalingSettings::kOff;
